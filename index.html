@@ -1,124 +1,85 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stall Location - Floor Layout</title>
+<title>Stall Striping Location</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-  :root { --navy:#182B49; --gold:#FFCD00; --red:#D62828; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:Arial, Helvetica, sans-serif; background:#f3f4f6; color:#111; }
-  header { background:var(--navy); color:#fff; padding:12px 18px; display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; }
-  header h1 { font-size:18px; margin:0; font-weight:700; }
-  header .meta { font-size:14px; opacity:.9; }
-  .bar { display:flex; gap:8px; padding:10px 18px; background:#fff; border-bottom:1px solid #d0d7de; flex-wrap:wrap; align-items:center; }
-  button { font:inherit; font-size:14px; padding:7px 14px; border:1px solid #182B49; background:#fff; color:#182B49; border-radius:4px; cursor:pointer; }
-  button.on { background:#182B49; color:#fff; }
-  .legend { margin-left:auto; font-size:13px; display:flex; align-items:center; gap:6px; }
-  .swatch { width:18px; height:12px; background:rgba(214,40,40,.35); border:2px solid var(--red); display:inline-block; }
-  #wrap { position:relative; margin:14px auto; max-width:1400px; padding:0 14px; }
-  canvas { max-width:100%; max-height:calc(100vh - 130px); width:auto; height:auto; margin:0 auto; display:block; background:#fff; border:1px solid #d0d7de; box-shadow:0 1px 3px rgba(0,0,0,.08); }
-  .msg { max-width:720px; margin:40px auto; background:#fff; border:1px solid #d0d7de; padding:20px 24px; border-radius:6px; line-height:1.5; }
-  .msg h2 { margin-top:0; font-size:18px; color:var(--navy); }
-  @media print { header, .bar { -webkit-print-color-adjust:exact; print-color-adjust:exact; } .bar button { display:none; } }
+  html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
+  #map { position: absolute; top: 48px; bottom: 0; left: 0; right: 0; }
+  header {
+    height: 48px; display: flex; align-items: center; gap: 12px;
+    padding: 0 16px; background: #182B49; color: #fff; box-sizing: border-box;
+  }
+  header strong { font-size: 16px; }
+  header span { font-size: 13px; opacity: .85; }
+  .msg {
+    position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+    background: #fff; padding: 10px 16px; border-radius: 6px; z-index: 1000;
+    box-shadow: 0 2px 8px rgba(0,0,0,.3); font-size: 14px; display: none;
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1 id="title">Stall Location</h1>
-  <span class="meta" id="meta"></span>
+  <strong>Stall to be re-striped</strong>
+  <span>UCSD Transportation Services</span>
 </header>
-<div class="bar" id="bar" hidden>
-  <button id="bZoom" class="on" type="button">Zoom to stalls</button>
-  <button id="bFull" type="button">Whole floor</button>
-  <button id="bPrint" type="button">Print</button>
-  <span class="legend"><span class="swatch"></span> Stalls to update</span>
-</div>
-<div id="wrap"><canvas id="cv" hidden></canvas></div>
-<div class="msg" id="msg" hidden></div>
-<script src="lookup.js"></script>
+<div id="map"></div>
+<div class="msg" id="msg">No stall outline was found in this link.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-(function () {
-  // Link format: #s=<structure>&f=<floor>&POLYGON((lon lat,lon lat,...))
-  var raw = decodeURIComponent(location.hash.slice(1));
-  var polyIdx = raw.indexOf('POLYGON((');
-  var head = polyIdx >= 0 ? raw.slice(0, polyIdx) : raw;
-  var params = {};
-  head.split('&').forEach(function (kv) {
-    var i = kv.indexOf('='); if (i > 0) params[kv.slice(0, i)] = kv.slice(i + 1);
-  });
-  var structure = (params.s || '').trim(), floor = (params.f || '').trim();
-  var ring = [];
-  if (polyIdx >= 0) {
-    var body = raw.slice(polyIdx + 9).replace(/\)\)\s*$/, '');
-    ring = body.split(',').map(function (p) {
-      var xy = p.trim().split(/\s+/).map(Number); return xy;
-    }).filter(function (xy) { return xy.length >= 2 && isFinite(xy[0]) && isFinite(xy[1]); });
+  var map = L.map('map', { maxZoom: 21 });
+
+  var satellite = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { maxNativeZoom: 19, maxZoom: 21, attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' }
+  ).addTo(map);
+
+  var labels = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    { maxNativeZoom: 19, maxZoom: 21 }
+  ).addTo(map);
+
+  var streets = L.tileLayer(
+    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap contributors' }
+  );
+
+  L.control.layers(
+    { 'Satellite': satellite, 'Street map': streets },
+    { 'Place labels': labels }
+  ).addTo(map);
+
+  // Reads links like: #POLYGON((x y,x y,...)) — one or more polygons separated by ;
+  function parsePolygons(hash) {
+    var text = decodeURIComponent(hash.replace(/^#/, ''));
+    var matches = text.match(/POLYGON\s*\(\((.*?)\)\)/gi) || [];
+    return matches.map(function (poly) {
+      var inner = poly.replace(/POLYGON\s*\(\(/i, '').replace(/\)\)$/, '');
+      return inner.split(',').map(function (pair) {
+        var xy = pair.trim().split(/\s+/).map(Number);
+        return [xy[1], xy[0]]; // Leaflet wants [lat, lng]
+      }).filter(function (p) { return !isNaN(p[0]) && !isNaN(p[1]); });
+    }).filter(function (ring) { return ring.length >= 3; });
   }
 
-  function show(msg) {
-    var m = document.getElementById('msg'); m.innerHTML = msg; m.hidden = false;
-  }
-  document.getElementById('title').textContent = structure ? structure + (floor ? ' \u2013 ' + floor : '') : 'Stall Location';
-
-  var info = (window.LAYOUTS[structure] || {})[floor];
-  if (!info) {
-    show('<h2>No floor layout for this request</h2><p>There is no CAD layout on file for <b>' +
-      (structure || 'this structure') + (floor ? ' / ' + floor : '') +
-      '</b>. Please contact TechOps (djshonuyi@ucsd.edu) for the stall locations.</p>');
-    return;
-  }
-  if (ring.length < 3) {
-    show('<h2>No stalls were drawn</h2><p>The request for <b>' + structure + ' / ' + floor +
-      '</b> did not include a drawn area. Please contact TechOps (djshonuyi@ucsd.edu).</p>');
-  }
-  document.getElementById('meta').textContent = ring.length >= 3 ? 'Stalls to update are outlined in red' : '';
-
-  var A = info.lonlat_to_px; // [[a,b,c],[d,e,f]]  px = A * [lon, lat, 1]
-  var pts = ring.map(function (p) {
-    return [A[0][0] * p[0] + A[0][1] * p[1] + A[0][2], A[1][0] * p[0] + A[1][1] * p[1] + A[1][2]];
-  });
-
-  var img = new Image();
-  img.onload = function () {
-    var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-    var mode = pts.length >= 3 ? 'zoom' : 'full';
-
-    function draw() {
-      var x0 = 0, y0 = 0, x1 = img.width, y1 = img.height;
-      if (mode === 'zoom' && pts.length >= 3) {
-        var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
-        var pad = Math.max(220, 1.2 * Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs), Math.max.apply(null, ys) - Math.min.apply(null, ys)));
-        x0 = Math.max(0, Math.min.apply(null, xs) - pad); y0 = Math.max(0, Math.min.apply(null, ys) - pad);
-        x1 = Math.min(img.width, Math.max.apply(null, xs) + pad); y1 = Math.min(img.height, Math.max.apply(null, ys) + pad);
-      }
-      var w = x1 - x0, h = y1 - y0, k = Math.min(1.5, 1400 / w, Math.max(300, window.innerHeight - 130) / h) * (window.devicePixelRatio || 1);
-      cv.width = Math.round(w * k); cv.height = Math.round(h * k);
-      ctx.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
-      ctx.fillStyle = '#fff'; ctx.fillRect(x0, y0, w, h);
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0);
-      if (pts.length >= 3) {
-        ctx.beginPath();
-        pts.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(214,40,40,0.30)'; ctx.fill();
-        ctx.lineWidth = Math.max(3, 3 / k * (window.devicePixelRatio || 1) * 1.5); ctx.strokeStyle = '#D62828'; ctx.stroke();
-      }
-      document.getElementById('bZoom').classList.toggle('on', mode === 'zoom');
-      document.getElementById('bFull').classList.toggle('on', mode === 'full');
+  function draw() {
+    var rings = parsePolygons(window.location.hash);
+    if (!rings.length) {
+      document.getElementById('msg').style.display = 'block';
+      map.setView([32.8801, -117.2340], 15); // UCSD campus
+      return;
     }
-    document.getElementById('bZoom').onclick = function () { mode = 'zoom'; draw(); };
-    document.getElementById('bFull').onclick = function () { mode = 'full'; draw(); };
-    document.getElementById('bPrint').onclick = function () { window.print(); };
-    document.getElementById('bZoom').disabled = pts.length < 3;
-    document.getElementById('bar').hidden = false;
-    cv.hidden = false;
-    draw();
-  };
-  img.onerror = function () { show('<h2>Layout could not be loaded</h2><p>Please contact TechOps (djshonuyi@ucsd.edu).</p>'); };
-  img.src = 'layouts/' + encodeURIComponent(info.image);
-})();
+    var group = L.featureGroup(rings.map(function (ring) {
+      return L.polygon(ring, { color: '#ff2a2a', weight: 3, fillColor: '#FFCD00', fillOpacity: 0.35 });
+    })).addTo(map);
+    map.fitBounds(group.getBounds(), { maxZoom: 20, padding: [60, 60] });
+  }
+
+  draw();
 </script>
 </body>
 </html>
